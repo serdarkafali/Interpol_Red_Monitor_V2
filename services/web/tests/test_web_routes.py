@@ -320,6 +320,24 @@ def test_a_card_with_a_photo_shows_it() -> None:
     assert '<img src="http://testserver/photos/11"' in html
 
 
+class ChangedCardSearch(RecordingSearch):
+    """Answers with one card whose data changed a few minutes ago."""
+
+    def search(self, filters: NoticeFilters) -> SearchResult:
+        result = a_result()
+        return replace(result, cards=(replace(result.cards[0], recently_changed=True),))
+
+
+def test_a_changed_card_is_marked_red_and_an_unchanged_one_is_not() -> None:
+    changed = client_for(ChangedCardSearch()).get("/", auth=AUTH).text
+    unchanged = client_for(FixedSearch()).get("/", auth=AUTH).text
+
+    assert '<li class="card changed">' in changed
+    assert "Verisi güncellendi" in changed
+    assert '<li class="card">' in unchanged
+    assert "Verisi güncellendi" not in unchanged
+
+
 def a_match_page() -> MatchPage:
     """A made-up page with one pair of 30, so there are two pages."""
 

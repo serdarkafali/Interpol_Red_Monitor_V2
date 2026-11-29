@@ -111,7 +111,7 @@
 
   <ul class="cards">
     {% for card in result.cards %}
-      <li class="card">
+      <li class="card{% if card.recently_changed %} changed{% endif %}">
         <a class="photo {% if not card.photo_id %}no-photo{% endif %}"
            href="{{ url_for('notice_page', notice_id=card.id) }}" tabindex="-1">
           {% if card.photo_id %}
@@ -123,6 +123,7 @@
         <div class="card-body">
           <a class="name" href="{{ url_for('notice_page', notice_id=card.id) }}">{{ card.forename or "" }} {{ card.name }}</a>
           <div class="muted small">{{ card.entity_id }}</div>
+          {% if card.recently_changed %}<div class="changed-note">Verisi güncellendi</div>{% endif %}
           <div class="facts">
             {% if card.age is not none %}<span>{{ card.age }} yaş</span>{% endif %}
             {% if card.sex %}<span>{{ sex_labels.get(card.sex, card.sex) }}</span>{% endif %}

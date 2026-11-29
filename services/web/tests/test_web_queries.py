@@ -79,12 +79,23 @@ def add_notice(
     sex: str | None = None,
     born: date | None = None,
     created_minutes_later: int = 0,
+    changed_minutes_ago: int | None = None,
     removed: bool = False,
     nationalities: tuple[str, ...] = (),
     issuers: tuple[str, ...] = (),
     photo: bool = False,
 ) -> int:
-    """Insert a made-up notice with its countries and an optional photo; return its id."""
+    """Insert a made-up notice with its countries and an optional photo; return its id.
+
+    A notice is "changed" ``changed_minutes_ago`` minutes before the real now; without it
+    updated_at equals created_at, which is what an insert leaves.
+    """
+    created_at = CREATED + timedelta(minutes=created_minutes_later)
+    updated_at = (
+        created_at
+        if changed_minutes_ago is None
+        else datetime.now(UTC) - timedelta(minutes=changed_minutes_ago)
+    )
     with engine.begin() as connection:
         notice_id: int = connection.execute(
             insert(Notice)
@@ -95,7 +106,8 @@ def add_notice(
                 sex_id=sex,
                 date_of_birth=born,
                 content_hash="hash",
-                created_at=CREATED + timedelta(minutes=created_minutes_later),
+                created_at=created_at,
+                updated_at=updated_at,
                 deleted_at=CREATED if removed else None,
             )
             .returning(Notice.id)
@@ -199,6 +211,47 @@ def test_active_notices_are_listed_newest_first(engine: Engine, queries: NoticeQ
 
     assert entity_ids(result) == ["2026/2", "2026/1"]
     assert result.total == 2
+
+
+def test_a_card_is_red_for_twenty_minutes_after_the_data_changed(
+    engine: Engine, queries: NoticeQueries
+) -> None:
+    add_notice(engine, "2026/1", created_minutes_later=1, changed_minutes_ago=5)
+    add_notice(engine, "2026/2", created_minutes_later=2, changed_minutes_ago=30)
+
+    changed = {card.entity_id: card.recently_changed for card in search(queries).cards}
+
+    assert changed == {"2026/1": True, "2026/2": False}
+
+
+def test_a_new_notice_is_not_marked_as_changed(engine: Engine, queries: NoticeQueries) -> None:
+    # updated_at equals created_at after an insert, even when it is only minutes old.
+    with engine.begin() as connection:
+        connection.execute(
+            insert(Notice).values(entity_id="2026/1", name="NEW", content_hash="hash")
+        )
+
+    (card,) = search(queries).cards
+
+    assert card.recently_changed is False
+
+
+def test_the_database_marks_only_a_content_change(engine: Engine, queries: NoticeQueries) -> None:
+    # The trigger of the migration moves updated_at on a real change and leaves it alone
+    # when the collector only saw the notice again (last_seen_at).
+    notice_id = add_notice(engine, "2026/1")
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE notices SET last_seen_at = now() + interval '1 minute' WHERE id = :id"),
+            {"id": notice_id},
+        )
+    (seen_again,) = search(queries).cards
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE notices SET weight = 80 WHERE id = :id"), {"id": notice_id})
+    (changed,) = search(queries).cards
+
+    assert seen_again.recently_changed is False
+    assert changed.recently_changed is True
 
 
 def test_removed_notices_are_listed_on_their_own(engine: Engine, queries: NoticeQueries) -> None:
