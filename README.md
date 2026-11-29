@@ -39,6 +39,8 @@ Kararların gerekçeleri [`docs/adr`](docs/adr) altındaki ADR'lerde:
 | [0011](docs/adr/0011-face-worker-photo-download.md) | Face-worker'ın fotoğrafları indirip saklaması |
 | [0012](docs/adr/0012-face-embeddings.md) | Yüzleri bulmak, vektöre çevirmek ve benzerlerini aramak |
 | [0013](docs/adr/0013-web-interface.md) | Kayıtları, fotoğrafları ve olası eşleşmeleri gösteren web arayüzü |
+| [0014](docs/adr/0014-changed-notice-highlight.md) | Verisi değişen kaydın kartı listede kırmızı yanar |
+| [0015](docs/adr/0015-monitoring-elk.md) | İzleme ve alarmlar: ELK (Elasticsearch, Kibana, Filebeat) |
 
 ## Repo yapısı
 

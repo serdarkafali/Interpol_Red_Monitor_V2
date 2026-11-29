@@ -13,7 +13,7 @@ writes.
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -23,6 +23,7 @@ from sqlalchemy import (
     Label,
     RowMapping,
     Select,
+    and_,
     case,
     func,
     or_,
@@ -46,6 +47,8 @@ SEX_CODES = ("M", "F", "U")
 # The similarity threshold of ADR 0012. Two faces of one notice below it may not show
 # the same person; the face worker saves faces of other notices only above it.
 MATCH_SIMILARITY_THRESHOLD = 0.443
+# How long a card stays red after the data of its notice changed (ADR 0014).
+RECENTLY_CHANGED_FOR = timedelta(minutes=20)
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,8 @@ class NoticeCard:
     age: int | None
     nationalities: tuple[str, ...]
     photo_id: int | None
+    # The data of the notice changed within RECENTLY_CHANGED_FOR; the card turns red.
+    recently_changed: bool = False
 
 
 @dataclass(frozen=True)
@@ -383,6 +388,13 @@ def _page(connection: Connection, filters: NoticeFilters, today: date) -> tuple[
         .where(NoticePhoto.notice_id == Notice.id, NoticePhoto.downloaded_at.is_not(None))
         .scalar_subquery()
     )
+    # updated_at is set by a database trigger only when the content changed (not when the
+    # collector merely saw the notice again). A new notice has updated_at = created_at,
+    # so it is not "changed". now() is the start of the snapshot of this search.
+    recently_changed = and_(
+        Notice.updated_at > Notice.created_at,
+        Notice.updated_at > func.now() - RECENTLY_CHANGED_FOR,
+    )
     query = select(
         Notice.id,
         Notice.entity_id,
@@ -391,6 +403,7 @@ def _page(connection: Connection, filters: NoticeFilters, today: date) -> tuple[
         Notice.sex_id,
         Notice.date_of_birth,
         photo_id.label("photo_id"),
+        recently_changed.label("recently_changed"),
     ).where(*_conditions(filters, today))
     if filters.sort == "name":
         query = query.order_by(Notice.name, Notice.forename.nulls_first(), Notice.id)
@@ -410,6 +423,7 @@ def _page(connection: Connection, filters: NoticeFilters, today: date) -> tuple[
             age=_age(row.date_of_birth, today),
             nationalities=countries.get(row.id, ()),
             photo_id=row.photo_id,
+            recently_changed=row.recently_changed,
         )
         for row in rows
     )
