@@ -42,6 +42,7 @@ Kararların gerekçeleri [`docs/adr`](docs/adr) altındaki ADR'lerde:
 | [0014](docs/adr/0014-changed-notice-highlight.md) | Verisi değişen kaydın kartı listede kırmızı yanar |
 | [0015](docs/adr/0015-monitoring-elk.md) | İzleme ve alarmlar: ELK (Elasticsearch, Kibana, Filebeat) |
 | [0016](docs/adr/0016-web-login.md) | Web arayüzüne giriş sayfası, oturum ve yanlış deneme kilidi |
+| [0017](docs/adr/0017-resource-limits.md) | Servislere bellek ve CPU sınırı |
 
 ## Repo yapısı
 
