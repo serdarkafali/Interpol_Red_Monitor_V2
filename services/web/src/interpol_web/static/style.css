@@ -38,6 +38,27 @@ a:hover { text-decoration: underline; }
 .topbar nav a, .topbar .nav-soon { color: #c7d2e5; padding: 6px 0; }
 .topbar nav a.active { color: #fff; border-bottom: 2px solid #fff; }
 .topbar .nav-soon { opacity: 0.5; cursor: default; }
+.topbar .logout { margin-left: auto; }
+.topbar .logout button {
+  background: none; border: 1px solid #c7d2e5; border-radius: 4px;
+  color: #c7d2e5; padding: 4px 12px; cursor: pointer;
+}
+.topbar .logout button:hover { color: #fff; border-color: #fff; }
+
+/* The login page: one box in the middle. */
+.login-page { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+.login-box {
+  display: flex; flex-direction: column; gap: 14px; width: 320px;
+  background: #fff; padding: 28px; border-radius: 8px; box-shadow: 0 2px 12px rgb(0 0 0 / 0.1);
+}
+.login-box h1 { font-size: 18px; margin: 0 0 6px; }
+.login-box label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.login-box input { padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 15px; }
+.login-box button {
+  padding: 10px; border: 0; border-radius: 4px; background: var(--topbar);
+  color: #fff; font-size: 15px; cursor: pointer;
+}
+.login-error { margin: 0; padding: 8px; border-radius: 4px; background: #fef2f2; color: #b91c1c; }
 
 /* Sidebar on the left, results on the right, like a classifieds site. */
 .layout {

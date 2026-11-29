@@ -22,6 +22,7 @@ dependencies = [
 
 [project.scripts]
 interpol-web = "interpol_web:main"
+interpol-web-hash-password = "interpol_web.passwords:main"
 
 [build-system]
 requires = ["uv_build>=0.13.0,<0.14.0"]

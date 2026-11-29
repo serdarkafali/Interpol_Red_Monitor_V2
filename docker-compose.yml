@@ -196,7 +196,7 @@ services:
     environment:
       WEB_DATABASE_URL: postgresql+psycopg://${WEB_DATABASE_USER:-web}:${WEB_DATABASE_PASSWORD:?set WEB_DATABASE_PASSWORD in .env}@postgres:5432/${POSTGRES_DB}
       WEB_USERNAME: ${WEB_USERNAME:?set WEB_USERNAME in .env}
-      WEB_PASSWORD: ${WEB_PASSWORD:?set WEB_PASSWORD in .env}
+      WEB_PASSWORD_HASH: ${WEB_PASSWORD_HASH:?set WEB_PASSWORD_HASH in .env (uv run interpol-web-hash-password)}
       # Inside the container the server must listen on every interface; the port
       # mapping below keeps it on the host's 127.0.0.1.
       WEB_HOST: 0.0.0.0

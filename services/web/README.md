@@ -2,7 +2,7 @@
 
 Kayıtları, fotoğrafları ve olası yüz eşleşmelerini gösteren web arayüzü (ADR 0013).
 Solda sahibinden.com'daki gibi bir filtre barı, sağda sonuçlar. Veritabanına yalnızca
-okuyabilen `web` kullanıcısıyla bağlanır; sayfalar kullanıcı adı ve şifreyle korunur.
+okuyabilen `web` kullanıcısıyla bağlanır; sayfalar bir giriş sayfasıyla korunur (ADR 0016).
 
 ## Sayfalar
 
@@ -20,8 +20,14 @@ incelemesi gerekir" der (ADR 0012).
 ## Çalıştırma
 
 `docker compose up -d --build` web servisini de başlatır. Tarayıcıda
-<http://127.0.0.1:8000> açılır; kullanıcı adı ve şifre `.env`'deki `WEB_USERNAME` ve
-`WEB_PASSWORD`'dür. Port yalnızca `127.0.0.1`'e açılır, yerel ağdan erişilemez.
+<http://127.0.0.1:8000> açılır; giriş sayfası açılır; kullanıcı adı `.env`'deki
+`WEB_USERNAME`, şifre özetini `WEB_PASSWORD_HASH`'e koyduğunuz şifredir. Port yalnızca `127.0.0.1`'e açılır, yerel ağdan erişilemez.
+
+Şifre özetini üretmek (şifre ekrana yazılmaz, iki kez sorulur):
+
+```powershell
+uv run interpol-web-hash-password
+```
 
 Docker dışında (geliştirirken):
 
@@ -35,7 +41,10 @@ uv run --env-file .env interpol-web
 | Değişken | Varsayılan | Açıklama |
 | --- | --- | --- |
 | `WEB_DATABASE_URL` | zorunlu | Salt okunur `web` kullanıcısıyla veritabanı adresi; compose `WEB_DATABASE_USER` ve `WEB_DATABASE_PASSWORD`'den kendisi kurar |
-| `WEB_USERNAME`, `WEB_PASSWORD` | zorunlu | Tarayıcının soracağı giriş bilgileri; şifre yalnızca ASCII karakterlerden oluşmalı |
+| `WEB_USERNAME`, `WEB_PASSWORD_HASH` | zorunlu | Giriş sayfasının kullanıcı adı ve `interpol-web-hash-password` ile üretilen şifre özeti |
+| `WEB_SESSION_IDLE_MINUTES`, `WEB_SESSION_MAX_HOURS` | `30`, `12` | Oturum işlem yapılmazsa ve en geç ne zaman kapanır |
+| `WEB_LOGIN_MAX_FAILURES`, `WEB_LOGIN_LOCKOUT_MINUTES` | `5`, `5` | Kaç yanlış denemeden sonra girişin kaç dakika kilitleneceği |
+| `WEB_COOKIE_SECURE` | `false` | Oturum çerezini yalnızca HTTPS'te gönder; HTTPS'li bir proxy arkasında açılır |
 | `WEB_STORAGE_ACCESS_KEY`, `WEB_STORAGE_SECRET_KEY` | `STORAGE_*` | Fotoğraf deposunun anahtarı |
 | `WEB_STORAGE_ENDPOINT_URL` | `http://localhost:8333` | Depo adresi; compose'da `http://seaweedfs:8333` |
 | `WEB_STORAGE_BUCKET` | `notice-photos` | Fotoğrafların bucket'ı |
@@ -45,6 +54,10 @@ uv run --env-file .env interpol-web
 ## Güvenlik ve kişisel veri
 
 - Veritabanına salt okunur kullanıcıyla bağlanır; bir açık veriyi değiştiremez.
+- Giriş (ADR 0016): şifrenin yalnızca scrypt özeti saklanır; oturum rastgele bir
+  çerezle tutulur (HttpOnly, SameSite=Strict), 30 dk işlem yoksa ya da en geç 12 saatte
+  biter; çıkış oturumu sunucuda da bitirir; 5 yanlış denemeden sonra giriş 5 dk kilitli.
+  Denenen kullanıcı adı loglanmaz.
 - Uvicorn'un erişim logu kapalı: arama adresi (`?q=...`) bir isim içerebilir.
 - Her cevapta `Cache-Control: no-store`: tarayıcı kişisel veri içeren sayfaları saklamaz.
 - API dokümantasyonu (`/docs`, `/openapi.json`) kapalı.
@@ -54,15 +67,18 @@ uv run --env-file .env interpol-web
 ## Kod yapısı
 
 ```text
-app.py      uygulamayı kurar: giriş kontrolü, statik dosyalar, no-store, /healthz
+app.py      uygulamayı kurar: giriş, statik dosyalar, no-store, /healthz
 routes.py   sayfa adresleri; veritabanını NoticeReader, depoyu PhotoSource
             Protocol'leri üzerinden kullanır
 queries.py  salt okunur SQL sorguları (liste, seçenek sayıları, detay, eşleşmeler)
 photos.py   depodan fotoğraf okuma
 filters.py  URL'deki filtrelerin doğrulanması
-auth.py     HTTP Basic giriş kontrolü
+login.py    giriş sayfası, giriş formu ve çıkış
+auth.py     her sayfadan önce oturum kontrolü
+sessions.py bellekteki oturumlar ve yanlış deneme kilidi
+passwords.py şifre özeti (scrypt) ve interpol-web-hash-password komutu
 config.py   ortam değişkenlerinden ayarlar
 ```
 
-Katman kuralı (`pyproject.toml`, import-linter): `app` → `routes | auth` →
-`queries | photos` → `filters`.
+Katman kuralı (`pyproject.toml`, import-linter): `app` → `routes | login` →
+`auth | queries | photos` → `sessions | filters`.

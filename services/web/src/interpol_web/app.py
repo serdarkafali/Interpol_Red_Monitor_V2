@@ -10,8 +10,10 @@ from fastapi.templating import Jinja2Templates
 
 from interpol_web.auth import require_login
 from interpol_web.config import WebSettings
+from interpol_web.login import create_login_router
 from interpol_web.queries import MATCH_SIMILARITY_THRESHOLD
 from interpol_web.routes import NoticeReader, PhotoSource, create_router
+from interpol_web.sessions import LoginThrottle, SessionStore
 
 PACKAGE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
@@ -20,7 +22,7 @@ templates.env.globals["match_threshold"] = MATCH_SIMILARITY_THRESHOLD
 
 
 def create_app(settings: WebSettings, reader: NoticeReader, photos: PhotoSource) -> FastAPI:
-    """Build the application; every page asks for the configured user name and password.
+    """Build the application; every page needs a login (ADR 0016).
 
     ``reader`` answers the notice searches and detail pages and ``photos`` hands out the
     stored photos; main() hands in the database and the store, the tests made-up ones.
@@ -49,9 +51,19 @@ def create_app(settings: WebSettings, reader: NoticeReader, photos: PhotoSource)
         """For Docker's health check: no login, no data, no database call."""
         return "ok"
 
+    # Kept in memory: a restart logs the user out (ADR 0016).
+    sessions = SessionStore(
+        idle_timeout=settings.session_idle_minutes * 60,
+        max_age=settings.session_max_hours * 3600,
+    )
+    throttle = LoginThrottle(
+        max_failures=settings.login_max_failures,
+        lockout=settings.login_lockout_minutes * 60,
+    )
+    app.include_router(create_login_router(settings, sessions, throttle, templates))
     # The login check runs before every page and photo of the router.
     app.include_router(
         create_router(reader, photos, templates),
-        dependencies=[Depends(require_login(settings))],
+        dependencies=[Depends(require_login(sessions))],
     )
     return app

@@ -1,36 +1,40 @@
-"""Username and password check in front of every page (ADR 0013)."""
+"""The login check in front of every page and photo (ADR 0016)."""
 
-import secrets
 from collections.abc import Callable
-from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi import HTTPException, Request, status
 
-from interpol_web.config import WebSettings
+from interpol_web.sessions import SessionStore
 
-# Reads the user name and password the browser sends with every request.
-security = HTTPBasic()
+# The cookie that holds the session token; nothing else is kept in the browser.
+SESSION_COOKIE = "session"
 
 
-def require_login(settings: WebSettings) -> Callable[[HTTPBasicCredentials], None]:
-    """Return a check that lets a request through only with the configured credentials."""
+def safe_next(target: str | None) -> str:
+    """Where to go after logging in: only a path of this site, else the notice list.
 
-    def check(credentials: Annotated[HTTPBasicCredentials, Depends(security)]) -> None:
-        """Raise 401 unless both the user name and the password are right.
+    "//example.com" is a link to another site for the browser, so it is refused too;
+    otherwise a crafted login link could send the user elsewhere after logging in.
+    """
+    if target and target.startswith("/") and not target.startswith(("//", "/\\")):
+        return target
+    return "/"
 
-        compare_digest takes the same time whatever the input, so the answer time does
-        not reveal how much of a guess was right; both are compared before deciding.
-        """
-        user_ok = secrets.compare_digest(credentials.username.encode(), settings.username.encode())
-        password_ok = secrets.compare_digest(
-            credentials.password.encode(), settings.password.get_secret_value().encode()
-        )
-        if not (user_ok and password_ok):
-            # The header makes the browser show its user name and password window.
+
+def require_login(sessions: SessionStore) -> Callable[[Request], None]:
+    """Return a check that lets a request through only with a live session."""
+
+    def check(request: Request) -> None:
+        """Send a visitor without a live session to the login page, then back here."""
+        token = request.cookies.get(SESSION_COOKIE)
+        if token is None or not sessions.touch(token):
+            target = request.url.path
+            if request.url.query:
+                target += f"?{request.url.query}"
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                headers={"WWW-Authenticate": "Basic"},
+                status_code=status.HTTP_303_SEE_OTHER,
+                headers={"Location": f"/login?next={quote(target, safe='')}"},
             )
 
     return check

@@ -11,6 +11,7 @@ from pydantic import SecretStr
 from interpol_web.app import create_app
 from interpol_web.config import WebSettings
 from interpol_web.filters import MAX_PAGE, PAGE_SIZE, NoticeFilters
+from interpol_web.passwords import hash_password
 from interpol_web.queries import (
     CountryName,
     FaceBox,
@@ -29,6 +30,7 @@ from interpol_web.queries import (
 from interpol_web.routes import page_count, page_url
 
 AUTH = ("admin", "made-up-password")
+PASSWORD_HASH = hash_password(AUTH[1])
 FAKE_JPEG = b"\xff\xd8\xff made-up photo"
 
 
@@ -71,30 +73,38 @@ class FakePhotos:
         return self.stored.get(key)
 
 
-def client_for(search: RecordingSearch, photos: FakePhotos | None = None) -> TestClient:
+def client_for(
+    search: RecordingSearch, photos: FakePhotos | None = None, *, logged_in: bool = True
+) -> TestClient:
     settings = WebSettings(
         database_url=SecretStr("postgresql+psycopg://web:made-up@db/interpol"),
         username=AUTH[0],
-        password=SecretStr(AUTH[1]),
+        password_hash=SecretStr(PASSWORD_HASH),
         WEB_STORAGE_ACCESS_KEY="made-up-key",
         WEB_STORAGE_SECRET_KEY="made-up-secret",
     )
-    return TestClient(create_app(settings, search, photos or FakePhotos()))
+    client = TestClient(create_app(settings, search, photos or FakePhotos()))
+    if not logged_in:
+        return client
+    # Log in once; the client keeps the session cookie for the requests of the test.
+    response = client.post(
+        "/login", data={"username": AUTH[0], "password": AUTH[1]}, follow_redirects=False
+    )
+    assert response.status_code == 303
+    return client
 
 
 def test_the_filters_of_the_url_reach_the_search() -> None:
     search = RecordingSearch()
 
-    response = client_for(search).get(
-        "/?sex=F&nationality=RU&nationality=DE&age_min=30&page=2", auth=AUTH
-    )
+    response = client_for(search).get("/?sex=F&nationality=RU&nationality=DE&age_min=30&page=2")
 
     assert response.status_code == 200
     assert search.asked == [NoticeFilters(sex=["F"], nationality=["RU", "DE"], age_min=30, page=2)]
 
 
 def test_the_page_shows_the_total() -> None:
-    response = client_for(RecordingSearch(total=1284)).get("/", auth=AUTH)
+    response = client_for(RecordingSearch(total=1284)).get("/")
 
     assert "1.284" in response.text
 
@@ -102,7 +112,7 @@ def test_the_page_shows_the_total() -> None:
 def test_a_wrong_filter_is_refused_before_the_search() -> None:
     search = RecordingSearch()
 
-    response = client_for(search).get("/?sex=X", auth=AUTH)
+    response = client_for(search).get("/?sex=X")
 
     assert response.status_code == 422
     assert search.asked == []
@@ -111,7 +121,9 @@ def test_a_wrong_filter_is_refused_before_the_search() -> None:
 def test_without_login_the_search_is_not_asked() -> None:
     search = RecordingSearch()
 
-    assert client_for(search).get("/").status_code == 401
+    response = client_for(search, logged_in=False).get("/", follow_redirects=False)
+
+    assert response.status_code == 303
     assert search.asked == []
 
 
@@ -138,7 +150,7 @@ def test_a_page_link_reads_back_as_the_same_filters() -> None:
     search = RecordingSearch()
     filters = NoticeFilters(q="doe", issuer=["US"], has_match=True, sort="name")
 
-    client_for(search).get(page_url(filters, 5), auth=AUTH)
+    client_for(search).get(page_url(filters, 5))
 
     assert search.asked == [filters.model_copy(update={"page": 5})]
 
@@ -172,7 +184,7 @@ class FixedSearch(RecordingSearch):
 
 
 def test_the_page_shows_cards_counts_and_the_ticked_options() -> None:
-    response = client_for(FixedSearch()).get("/?nationality=RU&age_min=30&q=doe", auth=AUTH)
+    response = client_for(FixedSearch()).get("/?nationality=RU&age_min=30&q=doe")
     html = response.text
 
     assert "JOHN DOE" in html
@@ -185,7 +197,7 @@ def test_the_page_shows_cards_counts_and_the_ticked_options() -> None:
 
 
 def test_page_numbers_keep_the_filters() -> None:
-    html = client_for(FixedSearch()).get("/?nationality=RU", auth=AUTH).text
+    html = client_for(FixedSearch()).get("/?nationality=RU").text
 
     assert 'href="/?nationality=RU&amp;page=2"' in html
 
@@ -238,7 +250,7 @@ def a_detail() -> NoticeDetail:
 def test_the_detail_page_shows_the_notice() -> None:
     search = RecordingSearch(detail=a_detail())
 
-    response = client_for(search).get("/notices/7", auth=AUTH)
+    response = client_for(search).get("/notices/7")
     html = response.text
 
     assert response.status_code == 200
@@ -252,21 +264,21 @@ def test_the_detail_page_shows_the_notice() -> None:
 
 
 def test_an_unknown_notice_is_not_found() -> None:
-    assert client_for(RecordingSearch()).get("/notices/999", auth=AUTH).status_code == 404
+    assert client_for(RecordingSearch()).get("/notices/999").status_code == 404
 
 
 @pytest.mark.parametrize("notice_id", ["0", "-1", "abc", str(2**63)])
 def test_a_wrong_notice_id_is_refused_before_the_reader(notice_id: str) -> None:
     search = RecordingSearch(detail=a_detail())
 
-    response = client_for(search).get(f"/notices/{notice_id}", auth=AUTH)
+    response = client_for(search).get(f"/notices/{notice_id}")
 
     assert response.status_code == 422
     assert search.asked_ids == []
 
 
 def test_a_card_links_to_its_detail_page() -> None:
-    html = client_for(FixedSearch()).get("/", auth=AUTH).text
+    html = client_for(FixedSearch()).get("/").text
 
     assert 'href="http://testserver/notices/1"' in html
 
@@ -274,7 +286,7 @@ def test_a_card_links_to_its_detail_page() -> None:
 def test_a_photo_is_handed_out_as_jpeg() -> None:
     photos = FakePhotos()
 
-    response = client_for(RecordingSearch(), photos).get("/photos/11", auth=AUTH)
+    response = client_for(RecordingSearch(), photos).get("/photos/11")
 
     assert response.status_code == 200
     assert response.content == FAKE_JPEG
@@ -287,14 +299,14 @@ def test_a_photo_is_handed_out_as_jpeg() -> None:
 def test_an_unknown_photo_is_not_found_and_the_store_is_not_asked() -> None:
     photos = FakePhotos()
 
-    response = client_for(RecordingSearch(), photos).get("/photos/12", auth=AUTH)
+    response = client_for(RecordingSearch(), photos).get("/photos/12")
 
     assert response.status_code == 404
     assert photos.asked == []
 
 
 def test_a_photo_missing_from_the_store_is_not_found() -> None:
-    response = client_for(RecordingSearch(), FakePhotos(stored={})).get("/photos/11", auth=AUTH)
+    response = client_for(RecordingSearch(), FakePhotos(stored={})).get("/photos/11")
 
     assert response.status_code == 404
 
@@ -302,7 +314,9 @@ def test_a_photo_missing_from_the_store_is_not_found() -> None:
 def test_a_photo_needs_the_login_too() -> None:
     photos = FakePhotos()
 
-    assert client_for(RecordingSearch(), photos).get("/photos/11").status_code == 401
+    client = client_for(RecordingSearch(), photos, logged_in=False)
+
+    assert client.get("/photos/11", follow_redirects=False).status_code == 303
     assert photos.asked == []
 
 
@@ -315,7 +329,7 @@ class PhotoCardSearch(RecordingSearch):
 
 
 def test_a_card_with_a_photo_shows_it() -> None:
-    html = client_for(PhotoCardSearch()).get("/", auth=AUTH).text
+    html = client_for(PhotoCardSearch()).get("/").text
 
     assert '<img src="http://testserver/photos/11"' in html
 
@@ -329,8 +343,8 @@ class ChangedCardSearch(RecordingSearch):
 
 
 def test_a_changed_card_is_marked_red_and_an_unchanged_one_is_not() -> None:
-    changed = client_for(ChangedCardSearch()).get("/", auth=AUTH).text
-    unchanged = client_for(FixedSearch()).get("/", auth=AUTH).text
+    changed = client_for(ChangedCardSearch()).get("/").text
+    unchanged = client_for(FixedSearch()).get("/").text
 
     assert '<li class="card changed">' in changed
     assert "Verisi güncellendi" in changed
@@ -363,7 +377,7 @@ def a_match_page() -> MatchPage:
 def test_the_match_page_shows_pairs_side_by_side() -> None:
     search = RecordingSearch()
 
-    response = client_for(search).get("/matches", auth=AUTH)
+    response = client_for(search).get("/matches")
     html = response.text
 
     assert response.status_code == 200
@@ -381,18 +395,18 @@ def test_the_match_page_shows_pairs_side_by_side() -> None:
 def test_a_wrong_match_page_is_refused(page: str) -> None:
     search = RecordingSearch()
 
-    assert client_for(search).get(f"/matches?page={page}", auth=AUTH).status_code == 422
+    assert client_for(search).get(f"/matches?page={page}").status_code == 422
     assert search.asked_pages == []
 
 
 def test_the_menu_links_to_the_match_page() -> None:
-    html = client_for(RecordingSearch()).get("/", auth=AUTH).text
+    html = client_for(RecordingSearch()).get("/").text
 
     assert 'href="http://testserver/matches"' in html
 
 
 def test_own_photos_that_may_differ_are_marked() -> None:
-    html = client_for(RecordingSearch(detail=a_detail())).get("/notices/7", auth=AUTH).text
+    html = client_for(RecordingSearch(detail=a_detail())).get("/notices/7").text
 
     assert "%21" in html
     assert html.count("badge warn") == 1
