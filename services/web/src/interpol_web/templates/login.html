@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Giriş · Interpol Red Notice Monitor</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+</head>
+<body class="login-page">
+  <form class="login-box" method="post" action="{{ url_for('login_submit') }}">
+    <h1>Interpol Red Notice Monitor</h1>
+    {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
+    <label>Kullanıcı adı
+      <input name="username" autocomplete="username" required autofocus>
+    </label>
+    <label>Şifre
+      <input name="password" type="password" autocomplete="current-password" required>
+    </label>
+    {# Where to go after logging in; the server accepts only paths of this site. #}
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <button type="submit">Giriş yap</button>
+  </form>
+</body>
+</html>

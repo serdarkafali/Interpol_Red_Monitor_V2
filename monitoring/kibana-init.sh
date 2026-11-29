@@ -56,6 +56,9 @@ rule interpol-removals-held-back-long "Bölge 24 saattir tutuluyor" 60 \
   "$(event removals_held_back)" ">" 3 24 h true
 rule interpol-unknown-country-codes "Bilinmeyen ülke kodu eklendi" 15 \
   "$(event unknown_country_codes_added)" ">" 0 15 m true
+# Web girişinde art arda yanlış şifre: giriş kilitlendi (ADR 0016).
+rule interpol-login-locked "Web girişi yanlış denemeler yüzünden kilitlendi" 5 \
+  "$(event login_locked)" ">" 0 5 m true
 # Collector 6 saatte bir tarar; 7 saattir hiç log yoksa durmuş olabilir. Collector
 # her zaman çalışmadığı için kapalı kurulur; collector'ı sürekli açınca Kibana'dan açın.
 rule interpol-collector-silent "Collector 7 saattir sessiz" 60 \

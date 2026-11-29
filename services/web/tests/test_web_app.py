@@ -1,16 +1,21 @@
 """Tests of the application shell: login, cache header, static files, no API docs."""
 
+from typing import Any
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from interpol_web.app import create_app
+from interpol_web.auth import SESSION_COOKIE
 from interpol_web.config import WebSettings
 from interpol_web.filters import NoticeFilters
+from interpol_web.passwords import hash_password
 from interpol_web.queries import MatchPage, NoticeDetail, SearchResult
 
 USER = "admin"
 PASSWORD = "made-up-password"
+PASSWORD_HASH = hash_password(PASSWORD)
 
 
 class EmptyReader:
@@ -39,18 +44,60 @@ def client() -> TestClient:
     settings = WebSettings(
         database_url=SecretStr("postgresql+psycopg://web:made-up@db/interpol"),
         username=USER,
-        password=SecretStr(PASSWORD),
+        password_hash=SecretStr(PASSWORD_HASH),
+        login_max_failures=3,
         WEB_STORAGE_ACCESS_KEY="made-up-key",
         WEB_STORAGE_SECRET_KEY="made-up-secret",
     )
-    return TestClient(create_app(settings, EmptyReader(), NoPhotos()))
+    return TestClient(create_app(settings, EmptyReader(), NoPhotos()), follow_redirects=False)
 
 
-def test_a_page_without_credentials_asks_the_browser_to_log_in(client: TestClient) -> None:
-    response = client.get("/")
+def log_in(
+    client: TestClient, user: str = USER, password: str = PASSWORD, next_url: str = "/"
+) -> Any:
+    """Send the login form; returns the test client's response."""
+    return client.post("/login", data={"username": user, "password": password, "next": next_url})
 
-    assert response.status_code == 401
-    assert response.headers["WWW-Authenticate"] == "Basic"
+
+@pytest.mark.parametrize("path", ["/", "/matches", "/notices/1", "/photos/1"])
+def test_every_page_and_photo_sends_a_visitor_to_the_login_page(
+    client: TestClient, path: str
+) -> None:
+    response = client.get(path)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/login?next={path.replace('/', '%2F')}"
+
+
+def test_the_page_asked_for_keeps_its_filters_through_the_login(client: TestClient) -> None:
+    response = client.get("/?sex=F&page=2")
+
+    assert response.headers["location"] == "/login?next=%2F%3Fsex%3DF%26page%3D2"
+
+
+def test_the_login_page_shows_the_form(client: TestClient) -> None:
+    response = client.get("/login?next=/matches")
+
+    assert response.status_code == 200
+    assert 'name="password"' in response.text
+    assert 'value="/matches"' in response.text
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_the_right_credentials_start_a_session_and_go_to_the_page(client: TestClient) -> None:
+    response = log_in(client, next_url="/matches")
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/matches"
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith(f"{SESSION_COOKIE}=")
+    assert "HttpOnly" in cookie
+    assert "SameSite=strict" in cookie
+    assert "Max-Age" not in cookie
+    page = client.get("/")
+    assert page.status_code == 200
+    assert 'class="sidebar"' in page.text
+    assert "Çıkış" in page.text
 
 
 @pytest.mark.parametrize(
@@ -58,22 +105,68 @@ def test_a_page_without_credentials_asks_the_browser_to_log_in(client: TestClien
     [(USER, "wrong"), ("someone", PASSWORD), ("", "")],
 )
 def test_wrong_credentials_are_refused(client: TestClient, user: str, password: str) -> None:
-    assert client.get("/", auth=(user, password)).status_code == 401
+    response = log_in(client, user, password, next_url="/matches")
+
+    # A redirect, not an error page: a refresh must not send the password again.
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login?next=%2Fmatches&error=wrong"
+    assert SESSION_COOKIE not in response.headers.get("set-cookie", "")
+    assert "yanlış" in client.get(response.headers["location"]).text
+    assert client.get("/").status_code == 303
 
 
-def test_the_right_credentials_show_the_page_with_the_sidebar(client: TestClient) -> None:
-    response = client.get("/", auth=(USER, PASSWORD))
-
-    assert response.status_code == 200
-    assert 'class="sidebar"' in response.text
-    assert "Filtrele" in response.text
+@pytest.mark.parametrize("target", ["//evil.example", "https://evil.example", "/\\evil", ""])
+def test_the_login_never_sends_the_user_to_another_site(client: TestClient, target: str) -> None:
+    assert log_in(client, next_url=target).headers["location"] == "/"
 
 
-@pytest.mark.parametrize("credentials", [None, (USER, PASSWORD)])
-def test_no_answer_may_be_kept_by_the_browser(
-    client: TestClient, credentials: tuple[str, str] | None
-) -> None:
-    response = client.get("/", auth=credentials)
+def test_a_made_up_session_cookie_is_refused(client: TestClient) -> None:
+    client.cookies.set(SESSION_COOKIE, "made-up-token")
+
+    assert client.get("/").status_code == 303
+
+
+def test_logout_ends_the_session_also_on_the_server(client: TestClient) -> None:
+    log_in(client)
+    token = client.cookies[SESSION_COOKIE]
+
+    response = client.post("/logout")
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"
+    # Even a copy of the old cookie no longer works.
+    client.cookies.set(SESSION_COOKIE, token)
+    assert client.get("/").status_code == 303
+
+
+def test_too_many_wrong_logins_lock_even_the_right_password(client: TestClient) -> None:
+    log_in(client, password="wrong")
+    log_in(client, password="wrong")
+    locked = log_in(client, password="wrong")
+
+    assert locked.headers["location"] == "/login?next=%2F"
+    assert "dakika sonra" in client.get("/login").text
+    right = log_in(client)
+    assert right.headers["location"] == "/login?next=%2F"
+    assert SESSION_COOKIE not in right.headers.get("set-cookie", "")
+    assert client.get("/").status_code == 303
+
+
+def test_a_logged_in_user_skips_the_login_page(client: TestClient) -> None:
+    log_in(client)
+
+    response = client.get("/login?next=/matches")
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/matches"
+
+
+@pytest.mark.parametrize("logged_in", [False, True])
+def test_no_answer_may_be_kept_by_the_browser(client: TestClient, logged_in: bool) -> None:
+    if logged_in:
+        log_in(client)
+
+    response = client.get("/")
 
     assert response.headers["Cache-Control"] == "no-store"
 
@@ -87,7 +180,9 @@ def test_the_stylesheet_is_served(client: TestClient) -> None:
 
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
 def test_there_is_no_api_documentation(client: TestClient, path: str) -> None:
-    assert client.get(path, auth=(USER, PASSWORD)).status_code == 404
+    log_in(client)
+
+    assert client.get(path).status_code == 404
 
 
 def test_the_health_check_needs_no_login_and_shows_no_data(client: TestClient) -> None:
@@ -96,8 +191,3 @@ def test_the_health_check_needs_no_login_and_shows_no_data(client: TestClient) -
     assert response.status_code == 200
     assert response.text == "ok"
     assert response.headers["Cache-Control"] == "no-store"
-
-
-@pytest.mark.parametrize("path", ["/", "/matches", "/notices/1", "/photos/1"])
-def test_every_page_and_photo_asks_for_the_login(client: TestClient, path: str) -> None:
-    assert client.get(path).status_code == 401

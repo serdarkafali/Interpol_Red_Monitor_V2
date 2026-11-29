@@ -41,6 +41,7 @@ Kararların gerekçeleri [`docs/adr`](docs/adr) altındaki ADR'lerde:
 | [0013](docs/adr/0013-web-interface.md) | Kayıtları, fotoğrafları ve olası eşleşmeleri gösteren web arayüzü |
 | [0014](docs/adr/0014-changed-notice-highlight.md) | Verisi değişen kaydın kartı listede kırmızı yanar |
 | [0015](docs/adr/0015-monitoring-elk.md) | İzleme ve alarmlar: ELK (Elasticsearch, Kibana, Filebeat) |
+| [0016](docs/adr/0016-web-login.md) | Web arayüzüne giriş sayfası, oturum ve yanlış deneme kilidi |
 
 ## Repo yapısı
 
@@ -119,8 +120,8 @@ docker compose logs face-worker
 Ayrıntılar: [`services/face-worker/README.md`](services/face-worker/README.md).
 
 Web arayüzü `docker compose up` ile başlar ve yalnızca bu bilgisayardan açılır:
-<http://127.0.0.1:8000>. Kullanıcı adı ve şifre `.env`'deki `WEB_USERNAME` ve
-`WEB_PASSWORD`'dür. Veritabanına salt okunur `web` kullanıcısıyla bağlanır (ADR 0013).
+<http://127.0.0.1:8000>. Giriş sayfası `.env`'deki `WEB_USERNAME` ve
+`WEB_PASSWORD_HASH` ile korunur (ADR 0016). Veritabanına salt okunur `web` kullanıcısıyla bağlanır (ADR 0013).
 
 Ayrıntılar: [`services/web/README.md`](services/web/README.md).
 
