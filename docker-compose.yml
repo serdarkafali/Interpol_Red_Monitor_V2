@@ -256,8 +256,106 @@ services:
         || aws --endpoint-url http://seaweedfs:8333 s3api create-bucket --bucket notice-photos
     restart: "no"
 
+  # --- İzleme: ELK (ADR 0015) ------------------------------------------------------
+  # Hepsi "monitoring" profilinde; düz "docker compose up" bunları başlatmaz:
+  # docker compose --profile monitoring up -d
+  # Kibana: http://127.0.0.1:5601 (kullanıcı "elastic", şifre .env'deki ELASTIC_PASSWORD).
+  # Buradaki şifreler bilerek ":?" ile zorunlu yapılmadı: Compose dosyanın tamamını okur,
+  # zorunlu yapsak izlemeyi hiç kullanmayanlar da .env'e bunları eklemek zorunda kalırdı.
+  # Boşsa elastic-init (monitoring/elastic-init.sh) açık bir hatayla durur.
+
+  elasticsearch:
+    profiles: ["monitoring"]
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION:-9.4.2}
+    environment:
+      # Tek düğüm; Java belleği 512 MB ile sınırlı (aksi halde makinenin yarısını alabilir).
+      discovery.type: single-node
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-}
+      xpack.security.enabled: "true"
+      # Yalnızca bu bilgisayardan erişilir; Docker ağı içinde TLS gerekmiyor.
+      xpack.security.http.ssl.enabled: "false"
+      xpack.license.self_generated.type: basic
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:${ELASTIC_PORT:-9200}:9200"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -u elastic:$$ELASTIC_PASSWORD 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=1s'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  elastic-init:
+    # Şifreleri, log yazma kullanıcısını, 30 günlük saklama politikasını ve indeks
+    # şablonunu bir kez kurar ve çıkar (kafka-init gibi).
+    profiles: ["monitoring"]
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION:-9.4.2}
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-}
+      KIBANA_PASSWORD: ${KIBANA_PASSWORD:-}
+      FILEBEAT_USERNAME: ${FILEBEAT_USERNAME:-filebeat_writer}
+      FILEBEAT_PASSWORD: ${FILEBEAT_PASSWORD:-}
+    volumes:
+      - ./monitoring/elastic-init.sh:/elastic-init.sh:ro
+    entrypoint: ["/bin/sh", "/elastic-init.sh"]
+    restart: "no"
+
+  kibana:
+    profiles: ["monitoring"]
+    image: docker.elastic.co/kibana/kibana:${ELASTIC_VERSION:-9.4.2}
+    depends_on:
+      elastic-init:
+        condition: service_completed_successfully
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_PASSWORD:-}
+      # Alarm kuralları ve bağlayıcı şifreleri bu anahtarla saklanır (en az 32 karakter).
+      # Anahtar sabit değilse Kibana her açılışta yenisini üretir ve eski kurallar bozulur.
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:-}
+      NODE_OPTIONS: --max-old-space-size=768
+    mem_limit: 1536m
+    ports:
+      - "127.0.0.1:${KIBANA_PORT:-5601}:5601"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:5601/api/status | grep -q '\"level\":\"available\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  filebeat:
+    # Docker'ın yazdığı container loglarını okuyup Elasticsearch'e yollar. Log dosyalarını
+    # ve docker.sock'u okumak için root çalışır; ikisi de salt okunur bağlanır.
+    profiles: ["monitoring"]
+    image: docker.elastic.co/beats/filebeat:${ELASTIC_VERSION:-9.4.2}
+    user: root
+    depends_on:
+      elastic-init:
+        condition: service_completed_successfully
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    environment:
+      FILEBEAT_USERNAME: ${FILEBEAT_USERNAME:-filebeat_writer}
+      FILEBEAT_PASSWORD: ${FILEBEAT_PASSWORD:-}
+    mem_limit: 256m
+    volumes:
+      - ./monitoring/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Nereye kadar okuduğunu hatırlar; yeniden başlayınca aynı satırları tekrar yollamaz.
+      - filebeat-data:/usr/share/filebeat/data
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   kafka-data:
   collector-state:
   seaweedfs-data:
+  elasticsearch-data:
+  filebeat-data:

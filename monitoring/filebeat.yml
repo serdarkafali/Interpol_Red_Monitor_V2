@@ -1,0 +1,49 @@
+# Filebeat: Docker'ın yazdığı container loglarını okur, Elasticsearch'e gönderir (ADR 0015).
+# Yalnızca bizim servislerimizin JSON loglarını alır; Postgres, Kafka vb. düz metin
+# logları bilerek alınmaz.
+
+filebeat.inputs:
+  - type: filestream
+    id: docker-containers
+    # Docker, container loglarına sembolik bağlantılarla da ulaştırır.
+    prospector.scanner.symlinks: true
+    paths:
+      - /var/lib/docker/containers/*/*-json.log
+    parsers:
+      # Docker'ın sardığı satırı açar: {"log": "...", "stream": "stdout", "time": "..."}
+      - container:
+          stream: all
+          format: docker
+      # Bizim servislerin yazdığı JSON satırı "app" altına açar: app.event, app.level, ...
+      - ndjson:
+          target: app
+          add_error_key: true
+
+processors:
+  # Container'ın adını ve compose servis adını ekler (docker.sock gerekir).
+  - add_docker_metadata:
+      host: "unix:///var/run/docker.sock"
+  # Yalnızca bu projenin JSON loglarını tut: "service" alanı olmayan satırlar atılır.
+  - drop_event:
+      when:
+        not:
+          has_fields: ["app.service"]
+  # Gereksiz büyük ve işe yaramayan alanlar.
+  - drop_fields:
+      fields: ["agent", "ecs", "input", "log.offset", "log.file"]
+      ignore_missing: true
+
+# Şablonu ve indeks yaşam politikasını Elasticsearch'e elastic-init kurar; Filebeat'in
+# kendi kurulumu kapalı, çünkü Filebeat'in yazma kullanıcısı bunları kuramaz (en az yetki).
+setup.template.enabled: false
+setup.ilm.enabled: false
+setup.dsl.enabled: false
+
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]
+  username: "${FILEBEAT_USERNAME}"
+  password: "${FILEBEAT_PASSWORD}"
+  index: "interpol-logs-%{+yyyy.MM.dd}"
+
+logging.level: info
+logging.to_files: false
