@@ -15,6 +15,10 @@ services:
     volumes:
       # PostgreSQL 18+ images keep their data under /var/lib/postgresql.
       - postgres-data:/var/lib/postgresql
+    # Measured ~70 MB idle; room for the facet counts and the vector index.
+    mem_limit: 1g
+    # Started again if it stops (for example killed at its memory limit).
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
@@ -51,6 +55,11 @@ services:
       KAFKA_LOG_DIRS: /var/lib/kafka/data
     volumes:
       - kafka-data:/var/lib/kafka/data
+    # The broker's Java heap is 1 GB by default; the health check starts a second
+    # small Java process every 10 s, so the limit leaves room for both.
+    mem_limit: 2g
+    # Started again if it stops (for example killed at its memory limit).
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:19092 > /dev/null 2>&1"]
       interval: 10s
@@ -119,6 +128,7 @@ services:
       - collector-state:/var/lib/collector
     # Time to finish the current step and save the state after "docker compose stop".
     stop_grace_period: 60s
+    mem_limit: 512m
     restart: unless-stopped
     logging:
       driver: json-file
@@ -145,6 +155,8 @@ services:
       INGESTOR_LOG_FORMAT: json
     # Time to finish the current message and commit its offset after "docker compose stop".
     stop_grace_period: 30s
+    # Measured ~60 MB idle.
+    mem_limit: 512m
     restart: unless-stopped
     logging:
       driver: json-file
@@ -174,6 +186,10 @@ services:
       FACE_WORKER_LOG_FORMAT: json
     # A download with all its retries takes up to about two minutes.
     stop_grace_period: 120s
+    # ~170 MB idle with both face models loaded; images are decoded on top of that.
+    # At most two CPU cores, so face detection cannot slow down the whole computer.
+    mem_limit: 1g
+    cpus: 2.0
     restart: unless-stopped
     logging:
       driver: json-file
@@ -207,6 +223,8 @@ services:
       WEB_LOG_FORMAT: json
     ports:
       - "127.0.0.1:${WEB_PORT:-8000}:8000"
+    # Measured ~110 MB.
+    mem_limit: 512m
     restart: unless-stopped
     logging:
       driver: json-file
@@ -236,6 +254,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    # Measured ~150 MB.
+    mem_limit: 1g
     restart: unless-stopped
 
   storage-init:
@@ -276,7 +296,8 @@ services:
       # Yalnızca bu bilgisayardan erişilir; Docker ağı içinde TLS gerekmiyor.
       xpack.security.http.ssl.enabled: "false"
       xpack.license.self_generated.type: basic
-    mem_limit: 1g
+    # Heap 512 MB; Lucene also uses memory outside the heap. At 1 GB it ran at 99 %.
+    mem_limit: 1536m
     ports:
       - "127.0.0.1:${ELASTIC_PORT:-9200}:9200"
     volumes:
