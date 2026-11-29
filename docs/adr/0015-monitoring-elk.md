@@ -1,6 +1,6 @@
 # ADR 0015: İzleme ve alarmlar: ELK (Elasticsearch, Kibana, Filebeat)
 
-- **Durum:** Kabul edildi (1. adım: log toplama; alarm kuralları sonraki adımlarda)
+- **Durum:** Kabul edildi
 - **Tarih:** 2026-11-29
 - **Karar verenler:** Serdar Kafalı
 - **İlişkili:** ADR 0006 (kaldırma koruması), ADR 0009–0010 (liste taraması ve bölge
@@ -51,7 +51,7 @@ kurmak.
   politikasını** ve indeks şablonunu kurar. Politika olmazsa loglar diski doldurur.
 - İndeksler günlük açılır: `interpol-logs-YYYY.MM.DD`; tek parça, kopyasız (tek düğüm).
 
-### Alarmlar: önce Kibana içinde
+### Alarmlar: Kibana içinde
 Kibana'nın "kural" (rule) sistemi tüm lisanslarda ücretsizdir; kurallar logları belirli
 aralıklarla sorgular ve koşul sağlanınca alarm üretir. Alarmlar Kibana'nın alarm
 sayfasında görünür.
@@ -59,23 +59,30 @@ sayfasında görünür.
 **Bildirim kanalı kısıtı:** ücretsiz (Basic) lisansta bir kuralın yapabileceği eylemler
 yalnızca *Index* (bir indekse kayıt yaz) ve *Server log*'dur. E-posta, Slack, Webhook,
 PagerDuty gibi dış bildirimler ücretli lisans ister (Elastic'in sürüm belgelerine göre;
-kurulumda Kibana'nın bağlayıcı listesinden doğrulanacak). Bu yüzden ilk sürümde alarmlar
-Kibana'da görünür; Telegram/e-posta gibi dışarıya bildirim ayrı bir karardır (aşağıda).
+kurulumda Kibana'nın bağlayıcı listesinden doğrulanacak). Dış bildirim istenmediği için (aşağıda)
+bu kısıt bizi etkilemez.
 
-Alarm eşikleri (kurulum adımında belirlenir ve bu tabloda güncellenir):
+Kuralları `kibana-init` (bir kez çalışıp çıkan servis, `monitoring/kibana-init.sh`)
+Kibana'nın API'siyle kurar; tekrar çalıştırılırsa günceller. Her kural "Elasticsearch
+query" türündedir: belirli aralıkla son penceredeki log sayısına bakar.
 
-| Kural | Koşul (taslak) | Kontrol aralığı |
+| Kural | Koşul | Kontrol aralığı |
 |---|---|---|
-| Kapsanmayan grup | son 12 saatte `list_cover_incomplete` ≥ 1 | 15 dk |
-| Bölge uzun süre tutuluyor | `removals_held_back` 24 saattir her taramada var | 1 saat |
-| Kaldırma engellendi | `removals_blocked` ≥ 1 | 15 dk |
-| Hata seviyesi | `app.level: error` ≥ 1 (herhangi servis) | 5 dk |
-| Servis sessiz | `ingestor` 1 saattir hiç log yazmadı | 15 dk |
-| Ölü mektup kuyruğu | `ingestor.dlq` yeni olay | ayrı adım (log değil, Kafka) |
+| Fotoğraf indirme pes etti | son 15 dk'da `photo_download_given_up` > 0 | 15 dk |
+| Ölü mektup kuyruğu | son 5 dk'da `message_dead_lettered` > 0 | 5 dk |
+| Bir serviste hata | son 5 dk'da `app.level: error` > 0 | 5 dk |
+| Kapsanmayan grup | son 15 dk'da `list_cover_incomplete` > 0 | 15 dk |
+| Kaldırma engellendi | son 15 dk'da `removals_blocked` > 0 | 15 dk |
+| Bölge uzun süre tutuluyor | son 24 saatte `removals_held_back` > 3 (6 saatlik 4 taramanın hepsi) | 1 saat |
+| Bilinmeyen ülke kodu | son 15 dk'da `unknown_country_codes_added` > 0 | 15 dk |
+| Collector sessiz | son 7 saatte collector logu < 1 | 1 saat, **kapalı kurulur** |
 
-Ölü mektup kuyruğu logda değil Kafka'da durur; ingestor yazarken bir log satırı
-(`dead_letter_written`) ürettiği doğrulanırsa o logdan alarm kurulur, değilse bir log
-satırı eklenir.
+Ölü mektup kuyruğu için Kafka'ya ayrıca bakılmaz: ingestor her ölü mektupta
+`message_dead_lettered` (seviye `error`) loglar. Collector her zaman çalışmadığı için
+"sessiz" kuralı kapalı kurulur; collector sürekli çalışınca Kibana'dan açılır. "Ingestor
+sessiz" kuralı yok: ingestor işleyecek olay yokken log yazmaz, sessizliği normaldir.
+Hata ve ölü mektup kuralları aynı olayda ikisi birden tetiklenebilir; bu bilerek kabul
+edildi (ölü mektup ayrıca adıyla görünsün diye).
 
 ## Düşünülen seçenekler
 
@@ -96,19 +103,11 @@ ve olaylar var ve port yanlışlıkla açılırsa herkes okur. Reddedildi.
 
 **Her şeyi `:latest` ile çekmek.** Elastic imajları bunu desteklemez.
 
-## Açık karar: dışarıya bildirim
+## Karar: dışarıya bildirim yok
 
-Kibana'da görünen alarm, Kibana'yı açmayan birine ulaşmaz. Seçenekler:
-
-1. **Yalnızca Kibana** (şimdiki durum): bedava, sıfır ek kod; alarm için Kibana'ya
-   bakmak gerekir.
-2. **ElastAlert2** (ayrı açık kaynak servis): kuralları dosyadan okur, Telegram/e-posta
-   ücretsiz gönderir; bir servis ve ek bir kural dili.
-3. **Kendi küçük bildirici servisimiz** (Elasticsearch'i sorgulayıp Telegram'a yazar):
-   tam kontrol, ama bakımı bize ait.
-4. **Ücretli lisans**: bu proje için mantıksız.
-
-Karar: 1. adımdan sonra verilecek.
+Telegram, e-posta gibi dış bildirimler (ElastAlert2, kendi bildirici servisimiz ya da
+ücretli lisans) düşünüldü ve **istenmedi**. Alarmlar yalnızca Kibana'da görünür
+(Stack Management > Rules). Bedeli: alarmı görmek için Kibana'ya bakmak gerekir.
 
 ## Sonuçlar
 
@@ -118,5 +117,4 @@ de kişisel veri yoktur.
 
 Kabul edilen bedeller: yaklaşık 3 GB ek RAM (yalnızca `monitoring` profili açıkken);
 tek düğüm olduğu için Elasticsearch çökerse log araması durur (loglar Docker'ın
-dosyalarında durmaya devam eder, Filebeat kaldığı yerden okur); ücretsiz lisansta dış
-bildirim yok.
+dosyalarında durmaya devam eder, Filebeat kaldığı yerden okur); dış bildirim yok.

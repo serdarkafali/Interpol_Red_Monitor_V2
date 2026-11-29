@@ -330,6 +330,20 @@ services:
       retries: 60
     restart: unless-stopped
 
+  kibana-init:
+    # Kibana hazır olunca alarm kurallarını kurar ve çıkar (monitoring/kibana-init.sh).
+    profiles: ["monitoring"]
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION:-9.4.2}
+    depends_on:
+      kibana:
+        condition: service_healthy
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-}
+    volumes:
+      - ./monitoring/kibana-init.sh:/kibana-init.sh:ro
+    entrypoint: ["/bin/sh", "/kibana-init.sh"]
+    restart: "no"
+
   filebeat:
     # Docker'ın yazdığı container loglarını okuyup Elasticsearch'e yollar. Log dosyalarını
     # ve docker.sock'u okumak için root çalışır; ikisi de salt okunur bağlanır.
