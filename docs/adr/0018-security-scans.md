@@ -22,7 +22,7 @@ Servisler zaten root olmayan kendi kullanıcılarıyla çalışıyor (`USER`).
 
 ## Karar
 
-- Dört Dockerfile'ın çalışma aşamasına (runtime stage) `apt-get update && apt-get
+- Beş Dockerfile'ın (dört servis + `libs/db/Dockerfile`, migrate adımı; sonradan, Faz 9'da fark edildi) çalışma aşamasına (runtime stage) `apt-get update && apt-get
   upgrade` eklendi: imaj her yapıldığında, temel imajdan sonra yayımlanmış Debian güvenlik
   düzeltmeleri de kurulur. apt'nin indirdiği liste dosyaları aynı adımda silinir (imaj
   büyümesin).
@@ -49,9 +49,8 @@ düzeltmelerin gelmesi daha önemli. Reddedildi (bedeli aşağıda).
 OpenCV ve psycopg gibi derlenmiş paketlerle uyum riski ve büyük bir değişiklik. Şimdilik
 reddedildi.
 
-**Taramayı CI'a eklemek.** Doğru yer orası; ama `.github/workflows/ci.yml` bu oturumdaki
-araçlarla yazılamıyor. Elle eklenebilir (yukarıdaki `pip-audit` komutu bir CI adımı
-olarak). Sonraya bırakıldı.
+**Taramayı CI'a eklemek.** Faz 9'da yapıldı: `pip-audit` her PR'da (ci.yml), Trivy her
+imaj build'inde (images.yml, ADR 0019).
 
 ## Sonuçlar
 

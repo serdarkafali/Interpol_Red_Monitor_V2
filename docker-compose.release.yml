@@ -1,0 +1,20 @@
+# Runs the published images from GitHub Container Registry instead of building them
+# locally (ADR 0019). Used on top of the main file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.release.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.release.yml up -d --no-build
+#
+# IMAGE_TAG picks the version ("latest", "1.0.0", "main", "sha-1a2b3c4"); IMAGE_REGISTRY
+# points at another account's images (a fork).
+
+services:
+  migrate:
+    image: ${IMAGE_REGISTRY:-ghcr.io/serdarkafali}/interpol-monitor-migrate:${IMAGE_TAG:-latest}
+  collector:
+    image: ${IMAGE_REGISTRY:-ghcr.io/serdarkafali}/interpol-monitor-collector:${IMAGE_TAG:-latest}
+  ingestor:
+    image: ${IMAGE_REGISTRY:-ghcr.io/serdarkafali}/interpol-monitor-ingestor:${IMAGE_TAG:-latest}
+  face-worker:
+    image: ${IMAGE_REGISTRY:-ghcr.io/serdarkafali}/interpol-monitor-face-worker:${IMAGE_TAG:-latest}
+  web:
+    image: ${IMAGE_REGISTRY:-ghcr.io/serdarkafali}/interpol-monitor-web:${IMAGE_TAG:-latest}
