@@ -4,23 +4,41 @@ Interpol'ün herkese açık Red Notice API'sindeki kayıtları düzenli olarak t
 PostgreSQL'de saklayan, fotoğraflardaki yüzleri karşılaştıran ve sonuçları bir web
 arayüzünde gösteren servislerden oluşan bir sistem.
 
-> **Durum:** Geliştirme aşamasında. Altyapı (Faz 0), veritabanı şeması (Faz 1),
-> collector (Faz 2), ingestor (Faz 3), fotoğrafları indiren face-worker (Faz 4), yüz
-> benzerliği (Faz 5) ve web arayüzü (Faz 6) hazır.
+> **Durum:** Bütün fazlar (0–9) tamamlandı: altyapı, şema, collector, ingestor,
+> fotoğraflar, yüz benzerliği, web arayüzü (Faz 0–6), izleme ve alarmlar (Faz 7),
+> sağlamlaştırma (Faz 8), CI/CD ve işletim belgeleri (Faz 9). Varsayılan olarak
+> `COLLECTOR_DRY_RUN=true`: gerçek Interpol verisine geçmek ayrı bir karardır.
+
+**Öne çıkanlar**
+
+- Olay tabanlı mimari: Kafka, en az bir kez teslim, idempotent yazmalar, ölü mektup kuyruğu
+- 160 sonuç sınırlı bir API'yi eksiksiz taramak için uyarlanabilir sorgu bölme ve
+  eksik taramada silme yapmayan koruma kuralları
+- pgvector (HNSW) ile yüz benzerliği araması; açık lisanslı YuNet + SFace
+- ELK ile merkezi loglama ve 10 alarm kuralı; bilerek yapılmış hata denemeleri
+- Giriş sayfası (scrypt, sunucu tarafı oturum, kilit), kaynak sınırları, imaj taraması
+- CI: ruff, mypy, deptry, import-linter (mimari kurallar), pytest, pip-audit;
+  CD: beş imajın Trivy taramasıyla GHCR'ye yayımlanması
+- 19 mimari karar kaydı (ADR)
+
+**Belgeler:** [mimari](docs/architecture.md) · [işletim kılavuzu](docs/runbook.md) ·
+[hata denemeleri](docs/failure-drills.md) · [ADR'ler](docs/adr)
 
 ## Mimari
 
 ```text
 Interpol API ──► collector ──► Kafka ──► ingestor ──► PostgreSQL ◄── web (salt okunur)
-                                                          ▲                │
-                                                          │ fotoğraflar,   │ fotoğraflar
+                                 │                        ▲                │
+                                 └► ingestor.dlq          │ fotoğraflar,   │ fotoğraflar
                                                           │ yüzler         │
 Interpol API ──► face-worker ─────────────────────────────┘                │
                      │                                                     │
                      └──► SeaweedFS (fotoğraflar, S3 API) ◄────────────────┘
 
-Tüm servisler ──► stdout (JSON log) ──► Filebeat ──► Logstash ──► Elasticsearch
+Tüm servisler ──► stdout (JSON log) ──► Filebeat ──► Elasticsearch ──► Kibana (arama, alarmlar)
 ```
+
+Ayrıntılı anlatım ve bir kaydın yolculuğu: [`docs/architecture.md`](docs/architecture.md).
 
 Kararların gerekçeleri [`docs/adr`](docs/adr) altındaki ADR'lerde:
 
@@ -59,8 +77,12 @@ services/
   face-worker/     Fotoğrafları indirip nesne deposuna (SeaweedFS) yazan, yüzleri bulup
                    karşılaştıran servis
   web/             Kayıtları, fotoğrafları ve olası eşleşmeleri gösteren web arayüzü
-scripts/           Tek seferlik araçlar (API ölçümleri, uydurma olaylar, sahte Interpol)
+monitoring/        Filebeat ayarı, Elasticsearch ve Kibana kurulum betikleri (ADR 0015)
+scripts/           Araçlar: API ölçümleri, uydurma olaylar, sahte Interpol, veritabanı
+                   yedekleme ve geri yükleme (backup-db.ps1, restore-db.ps1)
+docs/              Mimari, işletim kılavuzu, hata denemeleri
 docs/adr/          Mimari karar kayıtları
+.github/workflows/ CI (ci.yml) ve imaj yayımlama (images.yml)
 ```
 
 ## Gereksinimler
@@ -140,6 +162,10 @@ uv run python scripts/check_dependencies.py   # her paket import ettiğini tanı
 uv run lint-imports                           # mimari kurallar (pyproject.toml)
 uv run pytest                                 # veritabanı testleri için Docker açık olmalı
 ```
+
+CI ayrıca Python kütüphanelerini bilinen açıklara karşı tarar (`pip-audit`, ADR 0018).
+Ayrı bir iş akışı (`images.yml`) beş imajı build eder, Trivy ile tarar ve `main`'e
+merge'de ve `v*.*.*` etiketlerinde GHCR'ye yayımlar (ADR 0019).
 
 ## Katkı kuralları
 
