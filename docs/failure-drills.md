@@ -44,4 +44,42 @@ docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-se
 
 ## 3. SeaweedFS durdu
 
-(yapılacak)
+Komutlar:
+
+```powershell
+docker compose stop seaweedfs
+docker compose logs web face-worker --since 2m
+docker compose start seaweedfs
+```
+
+| Servis | Beklenen | Görülen | Düzeltme |
+|---|---|---|---|
+| web | Liste ve detay sayfaları açılır, yalnızca fotoğraflar gelmez; fotoğraf adresi "Fotoğraf deposuna şu an ulaşılamıyor" der | Beklendiği gibi; `photo_store_unavailable` uyarısı loglandı, servis ayakta kaldı | Gerek yok (1. denemede eklenen sayfa burada da işe yaradı) |
+| face-worker | Çökmez; iş varsa `dependency_unavailable` ile bekler | Ayakta kaldı | Gerek yok |
+| geri gelme | SeaweedFS gelince fotoğraflar yeniden görünür | Fotoğraflar geri geldi | Gerek yok |
+
+## CI'da çıkan yan bulgu: Alembic logger'ları kapatıyordu
+
+2. denemenin düzeltmesinden sonra CI'da `test_librdkafka_logs_are_rendered_as_json`
+düştü: testte **hiç** log satırı yoktu. Sebep: Alembic, migration başlarken
+`fileConfig(...)` çağırır ve bu varsayılan olarak o ana kadar oluşmuş bütün logger'ları
+kapatır. Yeni filtre testi `librdkafka` logger'ını erkenden oluşturduğu için, Docker'lı
+testlerdeki migration'lar onu kapattı. Yerelde Docker'lı testler çalışmadığı için
+görünmedi.
+
+Düzeltme: `libs/db/src/interpol_db/migrations/env.py` içinde
+`fileConfig(..., disable_existing_loggers=False)`. Canlı sistemi etkilemiyordu
+(migration'lar ayrı `migrate` container'ında çalışır); yalnızca aynı süreçte çalışan
+testleri.
+
+## Özet
+
+| Deneme | Bulunan sorun | Düzeltme |
+|---|---|---|
+| Postgres durdu | Web her sayfada 500 ve uzun hata yığını | Kısa "ulaşılamıyor" sayfası (503), tek satır uyarı |
+| Kafka durdu | Kafka kütüphanesi saatte binlerce `error` satırı | Uyarıya indirme, istemci başına dakikada bir satır |
+| SeaweedFS durdu | — | — |
+| (CI) | Alembic var olan logger'ları kapatıyordu | `disable_existing_loggers=False` |
+
+Her kesinti için Kibana'da "Bir servis veritabanına, depoya ya da Kafka'ya ulaşamıyor"
+alarmı var; servislerin hiçbiri çökmedi ve kesinti bitince hepsi kendiliğinden devam etti.
