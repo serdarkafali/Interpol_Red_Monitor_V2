@@ -43,6 +43,7 @@ Kararların gerekçeleri [`docs/adr`](docs/adr) altındaki ADR'lerde:
 | [0015](docs/adr/0015-monitoring-elk.md) | İzleme ve alarmlar: ELK (Elasticsearch, Kibana, Filebeat) |
 | [0016](docs/adr/0016-web-login.md) | Web arayüzüne giriş sayfası, oturum ve yanlış deneme kilidi |
 | [0017](docs/adr/0017-resource-limits.md) | Servislere bellek ve CPU sınırı |
+| [0018](docs/adr/0018-security-scans.md) | Güvenlik taraması ve imajlara Debian güvenlik güncellemeleri |
 
 ## Repo yapısı
 

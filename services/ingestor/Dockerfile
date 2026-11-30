@@ -19,6 +19,12 @@ RUN uv sync --frozen --no-dev --no-editable --package interpol-ingestor
 
 # --- runtime stage: only the environment, run as an unprivileged user -----------------
 FROM python:3.12-slim
+# Install the Debian security fixes published since the base image was built (ADR 0018:
+# the image scan found libzstd1 CVE-2026-124851, already fixed in Debian, not yet in
+# the python image). Rebuilding the image picks up new fixes.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home ingestor
 COPY --from=build /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:${PATH}" \
