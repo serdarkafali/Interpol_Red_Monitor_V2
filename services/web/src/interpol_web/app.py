@@ -3,17 +3,22 @@
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, Request, Response
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy.exc import OperationalError
 
+from interpol_observability import get_logger
 from interpol_web.auth import require_login
 from interpol_web.config import WebSettings
 from interpol_web.login import create_login_router
 from interpol_web.queries import MATCH_SIMILARITY_THRESHOLD
 from interpol_web.routes import NoticeReader, PhotoSource, create_router
 from interpol_web.sessions import LoginThrottle, SessionStore
+
+logger = get_logger(__name__)
 
 PACKAGE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
@@ -45,6 +50,30 @@ def create_app(settings: WebSettings, reader: NoticeReader, photos: PhotoSource)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.exception_handler(OperationalError)
+    def database_unavailable(request: Request, exc: Exception) -> HTMLResponse:
+        """The database cannot be reached: a short page instead of a server error.
+
+        Without this the visitor got "Internal Server Error" and every request logged a
+        long error with the whole call stack. The outage is not a bug of this service,
+        so it is a warning, and the page says to try again (found in the Faz 8 drills).
+        """
+        logger.warning("database_unavailable", path=request.url.path)
+        return unavailable(request, "Veritabanına şu an ulaşılamıyor.")
+
+    @app.exception_handler(BotoCoreError)
+    @app.exception_handler(ClientError)
+    def photo_store_unavailable(request: Request, exc: Exception) -> HTMLResponse:
+        """The photo store cannot be reached (a missing photo is a 404, not this)."""
+        logger.warning("photo_store_unavailable", path=request.url.path)
+        return unavailable(request, "Fotoğraf deposuna şu an ulaşılamıyor.")
+
+    def unavailable(request: Request, message: str) -> HTMLResponse:
+        # 503: the service is up but something it needs is not; worth trying again.
+        return templates.TemplateResponse(
+            request, "unavailable.html", {"message": message}, status_code=503
+        )
 
     @app.get("/healthz", response_class=PlainTextResponse)
     def healthz() -> str:

@@ -75,6 +75,7 @@ query" türündedir: belirli aralıkla son penceredeki log sayısına bakar.
 | Kaldırma engellendi | son 15 dk'da `removals_blocked` > 0 | 15 dk |
 | Bölge uzun süre tutuluyor | son 24 saatte `removals_held_back` > 3 (6 saatlik 4 taramanın hepsi) | 1 saat |
 | Bilinmeyen ülke kodu | son 15 dk'da `unknown_country_codes_added` > 0 | 15 dk |
+| Bağımlılığa ulaşılamıyor | son 5 dk'da `database_unavailable`, `photo_store_unavailable`, `dependency_unavailable` ya da `message_retry_scheduled` > 0 | 5 dk |
 | Web girişi kilitlendi | son 5 dk'da `login_locked` > 0 (ADR 0016) | 5 dk |
 | Collector sessiz | son 7 saatte collector logu < 1 | 1 saat, **kapalı kurulur** |
 

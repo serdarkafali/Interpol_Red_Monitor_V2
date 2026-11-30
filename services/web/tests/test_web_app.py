@@ -3,8 +3,10 @@
 from typing import Any
 
 import pytest
+from botocore.exceptions import EndpointConnectionError
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from sqlalchemy.exc import OperationalError
 
 from interpol_web.app import create_app
 from interpol_web.auth import SESSION_COOKIE
@@ -39,9 +41,8 @@ class NoPhotos:
         return None
 
 
-@pytest.fixture
-def client() -> TestClient:
-    settings = WebSettings(
+def settings() -> WebSettings:
+    return WebSettings(
         database_url=SecretStr("postgresql+psycopg://web:made-up@db/interpol"),
         username=USER,
         password_hash=SecretStr(PASSWORD_HASH),
@@ -49,7 +50,11 @@ def client() -> TestClient:
         WEB_STORAGE_ACCESS_KEY="made-up-key",
         WEB_STORAGE_SECRET_KEY="made-up-secret",
     )
-    return TestClient(create_app(settings, EmptyReader(), NoPhotos()), follow_redirects=False)
+
+
+@pytest.fixture
+def client() -> TestClient:
+    return TestClient(create_app(settings(), EmptyReader(), NoPhotos()), follow_redirects=False)
 
 
 def log_in(
@@ -191,3 +196,33 @@ def test_the_health_check_needs_no_login_and_shows_no_data(client: TestClient) -
     assert response.status_code == 200
     assert response.text == "ok"
     assert response.headers["Cache-Control"] == "no-store"
+
+
+class BrokenReader(EmptyReader):
+    """A reader whose database is down."""
+
+    def search(self, filters: NoticeFilters) -> SearchResult:
+        raise OperationalError("SELECT 1", {}, Exception("failed to resolve host 'postgres'"))
+
+    def photo_key(self, photo_id: int) -> str | None:
+        return "photos/1.jpg"
+
+
+class BrokenPhotos:
+    def get(self, key: str) -> bytes | None:
+        raise EndpointConnectionError(endpoint_url="http://seaweedfs:8333")
+
+
+def test_a_database_outage_shows_a_short_page_not_a_server_error() -> None:
+    client = TestClient(create_app(settings(), BrokenReader(), BrokenPhotos()))
+    log_in(client)
+
+    page = client.get("/")
+    photo = client.get("/photos/1")
+
+    assert page.status_code == 503
+    assert "Veritabanına şu an ulaşılamıyor" in page.text
+    assert "Traceback" not in page.text
+    assert page.headers["Cache-Control"] == "no-store"
+    assert photo.status_code == 503
+    assert "Fotoğraf deposuna" in photo.text
