@@ -29,7 +29,10 @@ class MigrationSettings(BaseSettings):
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # disable_existing_loggers=False: by default fileConfig switches off every logger
+    # that already exists. When migrations run inside another process (the tests), that
+    # silenced the "librdkafka" logger and its logs vanished (found in the Faz 8 drills).
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

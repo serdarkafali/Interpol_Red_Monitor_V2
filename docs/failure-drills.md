@@ -26,7 +26,21 @@ alarm verir.
 
 ## 2. Kafka durdu
 
-(yapılacak)
+Komutlar:
+
+```powershell
+docker compose stop kafka
+docker compose logs ingestor --since 1m
+docker compose start kafka
+uv run --env-file .env python scripts/produce_fake_events.py
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:19092 --describe --group ingestor
+```
+
+| Servis | Beklenen | Görülen | Düzeltme |
+|---|---|---|---|
+| ingestor | Çökmez, Kafka gelince kendiliğinden bağlanır | Ayakta kaldı (`Up`, yeniden başlamadı). Ama Kafka istemci kütüphanesi (librdkafka) her bağlanma denemesinde, istemci başına ~3 sn'de bir `level: error` bir `FAIL` satırı yazdı: saatte binlerce satır, her biri "hata" alarmını tetikler | `KafkaConnectionFailureFilter` (`libs/observability`): bu satırlar uyarıya (`warning`) indirilir, her istemci için dakikada bir satır geçer, sonraki satır kaç tanesinin atlandığını söyler. Kafka kesintisi "bağımlılığa ulaşılamıyor" alarmına eklendi |
+| web | Etkilenmez (Kafka kullanmıyor) | Sayfalar normal açıldı | Gerek yok |
+| yeniden bağlanma | Kafka gelince bekleyen olaylar işlenir, LAG 0 | ingestor kendiliğinden yeniden bağlandı; sahte olaylardan sonra üç bölümün (partition) hepsinde LAG 0 (okunmayı bekleyen mesaj yok). Filtreden sonra Kafka kapanınca istemci başına tek bir `warning` satırı düştü | Gerek yok |
 
 ## 3. SeaweedFS durdu
 
