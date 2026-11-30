@@ -30,3 +30,6 @@ var/
 
 # pip-audit için uv export çıktısı (CI ve elle tarama)
 requirements-audit.txt
+
+# Veritabanı yedekleri (scripts/backup-db.ps1): kişisel veri içerir, repoya girmez
+backups/
