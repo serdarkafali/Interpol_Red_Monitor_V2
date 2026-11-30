@@ -44,6 +44,7 @@ Kararların gerekçeleri [`docs/adr`](docs/adr) altındaki ADR'lerde:
 | [0016](docs/adr/0016-web-login.md) | Web arayüzüne giriş sayfası, oturum ve yanlış deneme kilidi |
 | [0017](docs/adr/0017-resource-limits.md) | Servislere bellek ve CPU sınırı |
 | [0018](docs/adr/0018-security-scans.md) | Güvenlik taraması ve imajlara Debian güvenlik güncellemeleri |
+| [0019](docs/adr/0019-image-publishing.md) | İmajları CI'da build etmek, taramak ve GHCR'ye yayımlamak (CD) |
 
 ## Repo yapısı
 

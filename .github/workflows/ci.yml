@@ -49,3 +49,12 @@ jobs:
 
       - name: Pytest
         run: uv run pytest
+
+      # Known vulnerabilities in the Python libraries of uv.lock (ADR 0018). pip-audit is
+      # not a project dependency: uvx downloads the pinned version for this step only.
+      - name: Pip-audit (known vulnerabilities)
+        run: |
+          uv export --all-packages --all-groups --frozen --no-hashes --no-emit-workspace \
+            --format requirements-txt --output-file requirements-audit.txt
+          uvx pip-audit==2.10.1 --requirement requirements-audit.txt --no-deps \
+            --disable-pip --progress-spinner off

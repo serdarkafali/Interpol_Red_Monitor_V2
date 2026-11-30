@@ -27,3 +27,6 @@ samples/
 
 # Servislerin yerel çalışırken yazdığı durum dosyaları (entity_id listeleri içerir)
 var/
+
+# pip-audit için uv export çıktısı (CI ve elle tarama)
+requirements-audit.txt

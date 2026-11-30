@@ -18,6 +18,10 @@ RUN uv sync --frozen --no-dev --no-editable --package interpol-db
 
 # --- runtime stage: the environment plus alembic.ini, which points at the migrations --
 FROM python:3.12-slim
+# Install the Debian security fixes published since the base image was built (ADR 0018).
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home migrate
 COPY --from=build /app/.venv /app/.venv
 # alembic.ini finds the migrations relative to itself (src/interpol_db/migrations), so
