@@ -56,10 +56,10 @@ rule interpol-removals-held-back-long "Bölge 24 saattir tutuluyor" 60 \
   "$(event removals_held_back)" ">" 3 24 h true
 rule interpol-unknown-country-codes "Bilinmeyen ülke kodu eklendi" 15 \
   "$(event unknown_country_codes_added)" ">" 0 15 m true
-# Bir servis veritabanına ya da fotoğraf deposuna ulaşamıyor (Faz 8 denemeleri,
+# Bir servis veritabanına, fotoğraf deposuna ya da Kafka'ya ulaşamıyor (Faz 8 denemeleri,
 # docs/failure-drills.md). Servisler çökmez, bekler; bu alarm bekledikleri sürece verir.
-rule interpol-dependency-unavailable "Bir servis veritabanına ya da depoya ulaşamıyor" 5 \
-  '{"query":{"terms":{"app.event":["database_unavailable","photo_store_unavailable","dependency_unavailable","message_retry_scheduled"]}}}' \
+rule interpol-dependency-unavailable "Bir servis veritabanına, depoya ya da Kafka'ya ulaşamıyor" 5 \
+  '{"query":{"bool":{"minimum_should_match":1,"should":[{"terms":{"app.event":["database_unavailable","photo_store_unavailable","dependency_unavailable","message_retry_scheduled"]}},{"bool":{"filter":[{"term":{"app.logger":"librdkafka"}},{"prefix":{"app.event":"FAIL"}}]}}]}}}' \
   ">" 0 5 m true
 # Web girişinde art arda yanlış şifre: giriş kilitlendi (ADR 0016).
 rule interpol-login-locked "Web girişi yanlış denemeler yüzünden kilitlendi" 5 \
