@@ -2,7 +2,6 @@
 
 import json
 import logging
-import time
 from collections.abc import Iterator
 
 import pytest
@@ -24,17 +23,10 @@ def test_librdkafka_logs_are_rendered_as_json(capsys: pytest.CaptureFixture[str]
     # No bootstrap.servers: librdkafka logs a configuration warning without any network.
     producer = Producer({"logger": kafka_client_logger()})
 
-    # librdkafka hands its logs over during poll(), from its own queue; on a busy machine
-    # (CI) a single poll(0) can come too early, so poll for up to five seconds.
-    records: list[dict[str, object]] = []
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        producer.poll(0.1)
-        records += [json.loads(line) for line in capsys.readouterr().out.splitlines() if line]
-        if any(_is_the_warning(record) for record in records):
-            return
-    pytest.fail(f"no librdkafka bootstrap.servers warning among {records}")
+    producer.poll(0)
 
-
-def _is_the_warning(record: dict[str, object]) -> bool:
-    return record["logger"] == "librdkafka" and "bootstrap.servers" in str(record["event"])
+    records = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line]
+    assert any(
+        record["logger"] == "librdkafka" and "bootstrap.servers" in str(record["event"])
+        for record in records
+    )
