@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Şu an kullanılamıyor · Interpol Red Notice Monitor</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+</head>
+<body class="login-page">
+  {# Shown when the database or the photo store is down (Faz 8 drills, docs/failure-drills.md). #}
+  <div class="login-box">
+    <h1>Interpol Red Notice Monitor</h1>
+    <p class="login-error" role="alert">{{ message }}</p>
+    <p>Sistem çalışıyor, ama ihtiyaç duyduğu bir servis şu an kapalı. Birkaç dakika sonra
+      sayfayı yenileyin.</p>
+    <a href="{{ request.url }}">Tekrar dene</a>
+  </div>
+</body>
+</html>
